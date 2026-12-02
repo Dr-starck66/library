@@ -1,0 +1,74 @@
+name: Raman archive and held-instrument validation
+on:
+  push:
+    branches: [research/raman-4152953-acquisition]
+    paths: [.github/workflows/raman-archive-benchmark.yml]
+permissions:
+  contents: write
+jobs:
+  archive-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      OPENBLAS_NUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+      TAG: raman-4152953-verified-v0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify exact original bytes
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/raman"
+          python - <<'PY'
+          import hashlib, json, os, re, subprocess, concurrent.futures
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"raman"
+          yaml=Path(".github/workflows/raman-4152953-acquisition.yml").read_text()
+          matches=re.findall(r"material: (\w+)\s+meta: ([a-f0-9]{32})\s+spec: ([a-f0-9]{32})\s+wn: ([a-f0-9]{32})",yaml)
+          assert len(matches)==6
+          files=[(f"{p}_{m}.csv",digest) for m,*digests in matches for p,digest in zip(("meta","spec","wn"),digests)]
+          def get(item):
+              name,expected=item
+              path=root/name
+              subprocess.run(["curl","--fail","--location","--silent","--show-error","--retry","2","--connect-timeout","20","--max-time","600",f"https://zenodo.org/records/4152953/files/{name}?download=1","-o",str(path)],check=True)
+              with path.open("rb") as f: md5=hashlib.file_digest(f,"md5").hexdigest()
+              assert md5==expected,(name,md5,expected)
+              with path.open("rb") as f: sha256=hashlib.file_digest(f,"sha256").hexdigest()
+              return {"name":name,"bytes":path.stat().st_size,"md5":md5,"sha256":sha256}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              result=list(pool.map(get,files))
+          assert len(result)==18
+          (root/"manifest.json").write_text(json.dumps({"source":"https://doi.org/10.5281/zenodo.4152953","authors":"Guo, Shuxia; Beleites, Claudia; Neugebauer, Ute; et al. (2020)","title":"Comparability of Raman Spectroscopic Configurations: A Large Scale Cross-Laboratory Study","license":"CC BY 4.0","license_url":"https://creativecommons.org/licenses/by/4.0/","modifications":"None to original CSV files","excluded_id25":"Original publication excluded setup ID25 due to wavenumber-axis recording errors.","files":result},indent=2))
+          print("ORIGINALS_VERIFIED",len(result),sum(f["bytes"] for f in result),flush=True)
+          PY
+      - name: Persist open scientific dataset as release assets
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --title "Raman interlaboratory corpus — verified research archive" --notes "Unmodified CC BY 4.0 dataset: Guo, S., Beleites, C., Neugebauer, U., et al. (2020), Comparability of Raman Spectroscopic Configurations: A Large Scale Cross-Laboratory Study. Original DOI: https://doi.org/10.5281/zenodo.4152953. License: https://creativecommons.org/licenses/by/4.0/. Paper: https://doi.org/10.1021/acs.analchem.0c02696. Independent benchmark is exploratory."
+          fi
+          gh release upload "$TAG" "$RUNNER_TEMP"/raman/*.csv "$RUNNER_TEMP/raman/manifest.json"
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > "$RUNNER_TEMP/raman/release-info.json"
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"raman"
+          m=json.loads((root/"manifest.json").read_text())
+          release=json.loads((root/"release-info.json").read_text())
+          assets={a["name"]:a for a in release["assets"]}
+          for f in m["files"]:
+              a=assets[f["name"]]
+              assert a["size"]==f["bytes"],(a["name"],"size")
+              assert a.get("digest")=="sha256:"+f["sha256"],(a["name"],"digest")
+              assert a["state"]=="uploaded"
+          print("PERSISTENCE_VERIFIED",len(m["files"]),release["html_url"],flush=True)
+          PY
+      - name: Run held-device benchmark
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet numpy scipy scikit-learn
+          python -m py_compile projects/raman-4152953/benchmark.py
+          python projects/raman-4152953/benchmark.py "$RUNNER_TEMP/raman"
+          gh release upload "$TAG" "$RUNNER_TEMP/raman/benchmark.json"
