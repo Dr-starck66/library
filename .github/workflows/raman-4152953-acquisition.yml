@@ -1,0 +1,75 @@
+name: Raman public corpus integrity test
+on:
+  push:
+    branches: [research/raman-4152953-acquisition]
+    paths: [.github/workflows/raman-4152953-acquisition.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - material: agar
+            meta: 1d37e5d689291153c8d1ea9ff017b73c
+            spec: 66297c29fe7206f8d866320f572bca42
+            wn: d8fa0bce6ba0feb4c523978df957e3d4
+          - material: cyclohexane
+            meta: f0e5e0cfb4b89bf603a6b964659892f1
+            spec: 45999f7d543b7bf745197a5e07fd271d
+            wn: 11bea3758f0e742115b327282c693f51
+          - material: gelatin
+            meta: 5bbae00cc3e666279b6b9778b1061691
+            spec: 2c34547d4b341183d3c3348e1522ed1c
+            wn: 888828bc80528b76b6fcdf462c6668e4
+          - material: NeAr
+            meta: e9064e00c90caaa03aa18da0f1b27434
+            spec: f7845964d27931f7269fc3d558a57304
+            wn: 5d35b665d58d4eaa953b4f61d97de29f
+          - material: paracetamol
+            meta: 37bd82b4cd940e2d1d7814584782eadc
+            spec: a1cc58a1e4f516be49435c3d1fed4bab
+            wn: 06ca6403558d953dfc85d0ffe737ab67
+          - material: polystyrene
+            meta: f8228aa33c93f9cefe911c5a2bceaa13
+            spec: 7112e369a1fa5400d076cfdc888a487b
+            wn: 5ef58ed4e7f516c580dc20052e1d09fd
+    steps:
+      - name: Download and verify published files, no paid storage
+        env:
+          MATERIAL: ${{ matrix.material }}
+          META_MD5: ${{ matrix.meta }}
+          SPEC_MD5: ${{ matrix.spec }}
+          WN_MD5: ${{ matrix.wn }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/raman"
+          cd "$RUNNER_TEMP/raman"
+          for prefix in meta spec wn; do
+            f="${prefix}_${MATERIAL}.csv"
+            curl --fail --location --retry 2 --retry-delay 3 --connect-timeout 20 --max-time 240 "https://zenodo.org/records/4152953/files/$f?download=1" -o "$f.part"
+            var="${prefix^^}_MD5"
+            echo "${!var}  $f.part" | md5sum --check
+            mv "$f.part" "$f"
+            wc -c "$f"
+          done
+          python - <<'PY'
+          import csv, os, json
+          from itertools import zip_longest
+          from pathlib import Path
+          m=os.environ["MATERIAL"]
+          paths={p:Path(f"{p}_{m}.csv") for p in ("meta","spec","wn")}
+          with paths["meta"].open(newline="") as a, paths["spec"].open(newline="") as b, paths["wn"].open(newline="") as c:
+              meta=csv.DictReader(a); spec=csv.reader(b); wn=csv.reader(c)
+              h=next(spec); assert h==next(wn)
+              devices=set(); n=0
+              for md, y, x in zip_longest(meta,spec,wn):
+                  assert md is not None and y is not None and x is not None, "row mismatch"
+                  assert len(x)==len(y)==len(h), "column mismatch"
+                  devices.add(md["devID"]); n+=1
+          print(json.dumps({"material":m,"verified_files":3,"bytes":sum(p.stat().st_size for p in paths.values()),"spectra":n,"channels":len(h),"devices":sorted(devices)}))
+          PY
