@@ -18,3 +18,7 @@ View your app in AI Studio: https://ai.studio/apps/dec21c92-254b-4fab-b2c0-5a752
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
    `npm run dev`
+
+---
+
+**ASTRA Ω public research portfolio:** [Explore related public projects and reproducibility resources](https://github.com/Dr-starck66/library/blob/main/ASTRA-PROFILE-README.md).
