@@ -44,3 +44,6 @@ If a repository is useful to your work, consider starring it or sharing it with 
 *Public portfolio only. No claims of clinical validation, commercial performance or superiority beyond the documented evidence.*
 
 [View public repositories](https://github.com/Dr-starck66?tab=repositories)
+
+
+[Read the public research notes and independent reproduction questions](ASTRA-PUBLIC-DISCOVERY.md)
