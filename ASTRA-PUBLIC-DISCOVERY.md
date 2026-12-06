@@ -34,3 +34,6 @@ AUREUS-X describes a geohistorical application with archive queries, geocoding, 
 Constructive technical feedback, reproduction attempts and relevant openly licensed datasets are welcome through the corresponding repository issue tracker. Please avoid posting personal or restricted data.
 
 [Return to the public ASTRA research portfolio](https://github.com/Dr-starck66/library/blob/main/ASTRA-PROFILE-README.md)
+
+
+**SplatForge reproduction resource:** [CPU reproduction checklist](https://github.com/Dr-starck66/splatforge-platform/blob/main/docs/CPU-REPRODUCTION.md).
